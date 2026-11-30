@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-29
+
 - Recognize section headers with a colon or on their own line, preserving prose
   such as “Follow-up CT …” and “Findings consistent with …”. Extract each
   multidimensional measurement once, in report order.
