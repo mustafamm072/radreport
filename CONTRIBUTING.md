@@ -25,3 +25,14 @@ Keep patient reports, identifiers, and redaction logs out of public issues.
   Run `radreport --list-templates` to see the built-in keys.
 - Update the relevant [guide](wiki/README.md) and [changelog](CHANGELOG.md) when
   changing public behavior. Call out any change to an output schema or CLI flag.
+
+## Publish a release
+
+Update the version in `pyproject.toml`, `radreport/__init__.py`, and `CITATION.cff`,
+and date the release in `CHANGELOG.md`. Push the update to `main`. After all
+Python versions pass the Tests workflow, GitHub Actions builds and checks the
+wheel and source distribution and uploads the new version to PyPI.
+
+PyPI Trusted Publishing authorizes `.github/workflows/publish.yml` through the
+repository's `pypi` environment. If a release fails, check the Publish to PyPI
+workflow and rerun it from GitHub Actions after resolving the issue.

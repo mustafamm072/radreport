@@ -1,0 +1,101 @@
+name: Publish to PyPI
+
+on:
+  workflow_run:
+    workflows: [Tests]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  build:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.13'
+      - name: Check for an unpublished version on main
+        id: release
+        run: |
+          latest_main=$(git ls-remote --exit-code origin refs/heads/main)
+          if [[ "${latest_main%%$'\t'*}" != "$(git rev-parse HEAD)" ]]; then
+            echo 'A newer commit is on main. Its tests will determine whether it can publish.'
+            exit 0
+          fi
+
+          python -m pip install build twine
+          python - <<'PY'
+          import json
+          import os
+          import tomllib
+          from urllib.request import urlopen
+
+          from packaging.version import Version
+
+          with open('pyproject.toml', 'rb') as config:
+              version = Version(tomllib.load(config)['project']['version'])
+          with urlopen('https://pypi.org/pypi/radreport/json', timeout=30) as response:
+              package = json.load(response)
+
+          files = package['releases'].get(str(version), [])
+          file_types = {file['packagetype'] for file in files}
+          if version < Version(package['info']['version']):
+              print(f'PyPI already has a newer version than {version}.')
+          elif {'bdist_wheel', 'sdist'} <= file_types:
+              print(f'PyPI already has both distributions for {version}.')
+          else:
+              with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+                  print(f'version={version}', file=output)
+          PY
+      - name: Build and verify both distributions
+        if: steps.release.outputs.version != ''
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          python -c 'import os, radreport; assert radreport.__version__ == os.environ["RELEASE_VERSION"], "Package and project versions differ"'
+          python -m build
+          python -m twine check --strict dist/*
+          python -m venv "$RUNNER_TEMP/radreport-release"
+          "$RUNNER_TEMP/radreport-release/bin/pip" install --no-index dist/*.whl
+          "$RUNNER_TEMP/radreport-release/bin/radreport" --list-templates
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.release.outputs.version != ''
+        with:
+          name: distributions
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: build
+    if: needs.build.outputs.version != ''
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pypi-release-${{ needs.build.outputs.version }}
+      cancel-in-progress: false
+    environment:
+      name: pypi
+      url: https://pypi.org/project/radreport/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true
