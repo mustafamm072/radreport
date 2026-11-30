@@ -26,14 +26,17 @@ own standalone result objects and never mutate the report.
 Every schema type has `to_dict()`.
 
 - **`ParsedReport`** — `raw_text`, `sections`, `impression`, `findings_text`,
-  `all_measurements`, `modality`, `critical_findings`, `recommendations`.
-  Methods: `get_section(name)`, `to_dict()`, `to_json(indent=2)`, `to_flat_dict()`.
+  `all_measurements`, `modality`, `critical_findings`, `recommendations`,
+  `follow_up_candidates`. Use `to_flat_dict(include_follow_up_review=True)` to
+  include the review summary alongside the original report-level fields.
 - **`ReportSection`** — `name`, `raw_text`, `findings`, `measurements`.
 - **`Finding`** — `text`, `anatomy`, `measurements`.
 - **`Measurement`** — `raw`, `dimensions_mm`, `unit_original`; props `is_single`,
   `largest_dimension_mm`.
 - **`CriticalFinding`** — `term`, `category`, `severity`, `context`, `negated`.
-- **`FollowUpRecommendation`** — `text`, `interval`, `modality`, `urgency`.
+- **`FollowUpRecommendation`** — `text`, `interval`, `modality`, `urgency`,
+  `modality_options`, and `review_reasons`. The two optional lists appear in
+  serialized output when populated.
 - **`FindingComparison`** — `status`, `anatomy`, `current_text`, `prior_text`,
   `current_mm`, `prior_mm`, `delta_mm`, `percent_change`, `match_score`.
 - **`ComparisonResult`** — `comparisons`; `by_status(s)`, `status_counts()`,

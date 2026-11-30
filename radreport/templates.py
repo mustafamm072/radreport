@@ -72,7 +72,7 @@ class ReportTemplate:
 # ---------------------------------------------------------------------------
 # Built-in templates for common study types.
 # Keyword lists favour recall — a structure counts as "addressed" if any of its
-# common synonyms appears. They are intentionally editable (see register()).
+# common synonyms appears. Users can supply a custom template registry.
 # ---------------------------------------------------------------------------
 
 _CHEST_XR = ReportTemplate(
@@ -94,7 +94,7 @@ _CHEST_XR = ReportTemplate(
 _CT_CHEST = ReportTemplate(
     key="ct_chest",
     name="CT Chest",
-    modalities=("CT", "CTA", "PETCT"),
+    modalities=("CT", "CTA", "CTPA", "PETCT"),
     classifier_keywords=("chest", "thorax", "lung", "lungs", "mediastinum", "pulmonary nodule"),
     items=(
         TemplateItem("lungs", "Lungs / parenchyma", ("lung", "lungs", "parenchyma", "nodule", "nodules")),
@@ -175,16 +175,11 @@ TEMPLATES: dict[str, ReportTemplate] = {
 
 
 def _coverage_text(report: ParsedReport) -> str:
-    """
-    The text used for completeness checking: the clinically descriptive
-    sections (findings, impression, preamble). Falls back to the full report
-    when no structured sections were detected. The indication/technique are
-    intentionally excluded so a structure named only in the clinical history
-    does not count as "addressed" in the findings.
-    """
-    target = {"findings", "impression", "preamble"}
-    parts = [s.raw_text for s in report.sections if s.name in target]
-    return ("\n".join(parts) if parts else report.raw_text).lower()
+    """Use descriptive sections, including the parser's unsectioned findings fallback."""
+    return "\n".join(
+        section.raw_text for section in report.sections
+        if section.name in {"findings", "impression"}
+    ).lower()
 
 
 def _find_keyword(text_lower: str, keywords: tuple[str, ...]) -> Optional[str]:
@@ -231,28 +226,39 @@ class TemplateMatcher:
         Confidence in [0, ~2] that `template` fits `report`. Modality agreement
         contributes up to 1.0; body-region keyword coverage the rest.
         """
-        score = 0.0
-        if report.modality and report.modality.upper() in template.modalities:
-            score += 1.0
+        modality = (report.modality or "").strip().upper()
+        if modality and template.modalities and modality not in template.modalities:
+            return 0.0
+        modality_score = float(bool(modality and modality in template.modalities))
         kws = template.classifier_keywords
-        if kws:
-            hits = sum(1 for kw in kws if _find_keyword(text_lower, (kw,)))
-            score += hits / len(kws)
-        return score
+        if not kws:
+            return modality_score
+        hits = sum(1 for kw in kws if _find_keyword(text_lower, (kw,)))
+        return modality_score + hits / len(kws) if hits else 0.0
+
+    def _select(self, report: ParsedReport, coverage: str) -> tuple[Optional[str], float]:
+        # Study titles and technique can identify the region without proving
+        # that a checklist item was covered in the findings.
+        study_context = "\n".join(
+            section.raw_text for section in report.sections
+            if section.name in {"preamble", "technique"}
+        )
+        text_lower = f"{study_context.lower()}\n{coverage}"
+        best_key, best_score = None, 0.0
+        for key, template in self.templates.items():
+            score = self._score(template, report, text_lower)
+            if score > best_score:
+                best_key, best_score = key, score
+            elif score == best_score:
+                best_key = None
+        return best_key, best_score
 
     def classify(self, report: ParsedReport) -> Optional[str]:
         """
-        Return the key of the best-fit template for `report`, or None if there
-        are no templates or nothing scores above zero. Ties break toward the
-        registry order (i.e. the first template defined).
+        Return the key of a uniquely best-scoring template, or None.
         """
-        text_lower = _coverage_text(report)
-        best_key, best_score = None, 0.0
-        for key, tmpl in self.templates.items():
-            s = self._score(tmpl, report, text_lower)
-            if s > best_score:
-                best_key, best_score = key, s
-        return best_key
+        key, _ = self._select(report, _coverage_text(report))
+        return key
 
     def match(self, report: ParsedReport, template: str = "auto") -> TemplateMatch:
         """
@@ -274,14 +280,14 @@ class TemplateMatcher:
         text_lower = _coverage_text(report)
 
         if template == "auto":
-            key = self.classify(report)
+            key, score = self._select(report, text_lower)
             if key is None:
                 raise ValueError(
                     "Could not auto-select a template for this report. "
                     "Pass an explicit template key (see TemplateMatcher.available)."
                 )
             auto_selected = True
-            classification_score = round(self._score(self.templates[key], report, text_lower), 3)
+            classification_score = round(score, 3)
         else:
             if template not in self.templates:
                 raise ValueError(

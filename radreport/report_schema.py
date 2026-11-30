@@ -70,14 +70,21 @@ class FollowUpRecommendation:
     interval: Optional[str] = None    # "6 months", "1 year", "annual", "short-term"
     modality: Optional[str] = None    # "CT", "MRI", "US", "XR", "PET", "NM", "mammography"
     urgency: str = "routine"          # "routine" | "urgent"
+    modality_options: tuple[str, ...] = ()
+    review_reasons: tuple[str, ...] = ()
 
     def to_dict(self) -> dict:
-        return {
+        result = {
             "text": self.text,
             "interval": self.interval,
             "modality": self.modality,
             "urgency": self.urgency,
         }
+        if self.modality_options:
+            result["modality_options"] = list(self.modality_options)
+        if self.review_reasons:
+            result["review_reasons"] = list(self.review_reasons)
+        return result
 
 
 @dataclass
@@ -104,9 +111,8 @@ class DeidentificationResult:
     """
     Output of Deidentifier.deidentify().
 
-    `text` is the scrubbed report, safe to store or share. `redactions` is the
-    ordered audit trail of every span that was removed, keyed to offsets in the
-    ORIGINAL text so the transformation is fully reproducible and reviewable.
+    Review `text` before sharing. `redactions` contains sensitive original spans
+    and offsets for audit and is included in the result of `to_dict()`.
     """
     text: str
     redactions: list["Redaction"] = field(default_factory=list)
@@ -326,6 +332,7 @@ class ParsedReport:
     modality: Optional[str] = None
     critical_findings: list[CriticalFinding] = field(default_factory=list)
     recommendations: list[FollowUpRecommendation] = field(default_factory=list)
+    follow_up_candidates: list[FollowUpRecommendation] = field(default_factory=list)
 
     def get_section(self, name: str) -> Optional[ReportSection]:
         """Retrieve a section by name (case-insensitive)."""
@@ -335,7 +342,7 @@ class ParsedReport:
         return None
 
     def to_dict(self) -> dict:
-        return {
+        result = {
             "modality": self.modality,
             "sections": [s.to_dict() for s in self.sections],
             "impression": self.impression,
@@ -344,8 +351,11 @@ class ParsedReport:
             "critical_findings": [c.to_dict() for c in self.critical_findings],
             "recommendations": [r.to_dict() for r in self.recommendations],
         }
+        if self.follow_up_candidates:
+            result["follow_up_candidates"] = [candidate.to_dict() for candidate in self.follow_up_candidates]
+        return result
 
-    def to_flat_dict(self) -> dict[str, Any]:
+    def to_flat_dict(self, *, include_follow_up_review: bool = False) -> dict[str, Any]:
         """
         Flat key/value representation — one row per report, suitable for CSV.
 
@@ -354,6 +364,9 @@ class ParsedReport:
           largest_measurement_mm, critical_finding_count, urgent_finding_count,
           has_active_critical, recommendation_count,
           follow_up_interval, follow_up_modality, follow_up_urgency
+
+        With include_follow_up_review, also include modality options for the
+        first recommendation and review reasons across all recommendations.
         """
         active = [cf for cf in self.critical_findings if not cf.negated]
         first_rec = self.recommendations[0] if self.recommendations else None
@@ -361,7 +374,7 @@ class ParsedReport:
             (m.largest_dimension_mm for m in self.all_measurements),
             default=None,
         )
-        return {
+        row = {
             "modality": self.modality or "",
             "impression": self.impression,
             "section_count": len(self.sections),
@@ -375,6 +388,13 @@ class ParsedReport:
             "follow_up_modality": first_rec.modality if first_rec else None,
             "follow_up_urgency": first_rec.urgency if first_rec else None,
         }
+        if include_follow_up_review:
+            follow_up = self.recommendations + self.follow_up_candidates
+            reasons = sorted({reason for rec in follow_up for reason in rec.review_reasons})
+            row["follow_up_modality_options"] = " | ".join(first_rec.modality_options) if first_rec else ""
+            row["follow_up_review_reasons"] = " | ".join(reasons)
+            row["follow_up_candidate_count"] = len(self.follow_up_candidates)
+        return row
 
     def to_json(self, indent: int = 2) -> str:
         """Serialize to a JSON string. Shorthand for json.dumps(report.to_dict())."""

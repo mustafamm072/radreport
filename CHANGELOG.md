@@ -2,6 +2,30 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+- Recognize section headers with a colon or on their own line, preserving prose
+  such as “Follow-up CT …” and “Findings consistent with …”. Extract each
+  multidimensional measurement once, in report order.
+- Extract follow-up imaging instructions from findings, impression, and
+  recommendation sections, including conditional requests, redacted study
+  descriptions, and intervals expressed as words or ranges. List alternative
+  modalities and surface unclear workup instructions for review in JSON and CSV.
+- Reevaluate follow-up extraction on 232 labeled Open-i reports and 20
+  synthetic cases, with instructions for measuring human review time.
+- Evaluate 199 labeled CT, MRI, ultrasound, mammography, X-ray, angiography,
+  and PET/CT reports. Correct referral-header handling, imaging shorthand, and
+  separate follow-up intervals identified in the broader sample.
+- Template coverage uses findings and impression. Auto-selection requires a
+  matching body-region cue for built-in templates and stops on ties or a known
+  modality mismatch.
+- Prior-study comparison skips candidate pairs with opposite explicit sides.
+- The CLI accepts one report from stdin (`-`). Multi-input JSON stays an array,
+  partial failures exit with status `1`, and `--deidentify` replaces input
+  filenames with `report-N` labels. The CLI rejects unused flag combinations
+  and output paths that point to an input report.
+- Added Python 3.9–3.14 package and test checks in GitHub Actions.
+
 ## [0.6.0] - 2026-07-20
 
 ### Added

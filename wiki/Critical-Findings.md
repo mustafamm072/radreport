@@ -16,25 +16,17 @@ for cf in active:
 
 ## Categories & severity
 
-45+ terms across `vascular`, `pulmonary`, `neuro`, `abdominal`, `cardiac`,
-`spinal`, and `oncologic`. Severity is one of:
-
-- `critical` — immediate action (PE, subdural hematoma, pneumothorax)
-- `urgent` — same-day follow-up (DVT, bowel obstruction, appendicitis)
-- `significant` — needs follow-up (malignancy, metastasis)
+The vocabulary spans `vascular`, `pulmonary`, `neuro`, `abdominal`, `cardiac`,
+`spinal`, and `oncologic`. Terms carry fixed `critical`, `urgent`, or
+`significant` labels for sorting the output. Use the original report and
+clinical context when assessing urgency.
 
 ## Negation awareness
 
-Negation is **scoped to the sentence** and **fails safe**:
-
-- A negation in one sentence never carries into the next: *"No acute hemorrhage.
-  Large subdural hematoma present."* → hematoma flagged **active**.
-- When a term appears more than once, an active mention always wins over a
-  negated one. A term is reported as `negated=True` only when **every** mention
-  is negated — so a real critical finding is never silently suppressed.
-
-This intentionally errs toward over-alerting rather than under-alerting. It does
-not model hedging ("cannot exclude") or double negation — see [Known Issues](Known-Issues).
+The detector looks for negation cues within a punctuation-bounded window. A
+term is marked `negated=True` when the rule marks every occurrence as negated.
+Hedging and multi-clause sentences can produce false positives or false
+negatives. See [Known Issues](Known-Issues).
 
 ## Extending the vocabulary
 

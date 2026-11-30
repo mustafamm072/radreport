@@ -1,12 +1,9 @@
 """
 Rule-based de-identification (PHI redaction) for radiology reports.
 
-Removes Protected Health Information so that reports can be shared with research
-collaborators, stored in analytics warehouses, or processed off-site. Every
-decision is a traceable regular-expression rule — no ML, no GPU, no external
-service — so the transformation can be audited line by line and re-run
-deterministically. This is what makes it acceptable in environments where
-sending text to a cloud NER API is not an option.
+Redacts matched identifiers using local regular-expression rules. Each match
+is recorded so a reviewer can audit the transformation. Review the redacted
+text before sharing and treat the audit records as sensitive.
 
 The categories map to the HIPAA Safe Harbor identifier list where they are
 reliably matchable from text alone: dates, telephone/fax numbers, email

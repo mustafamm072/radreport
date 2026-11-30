@@ -1,22 +1,14 @@
 # Known Issues & Limitations
 
-radreport is a **rule-based** library. That is a deliberate design choice — every
-decision is traceable, there are no model weights, no GPU, and no external calls,
-which is what makes it auditable and easy to clear through hospital IT review. The
-trade-off is that rules do not generalize the way a language model does. This
-document is an honest inventory of where the current rules fall short, so you can
-decide where a human must stay in the loop.
-
-> **Not a medical device.** Nothing here is intended for autonomous clinical
-> decision-making. Every module is decision support for a human reviewer.
-
----
+Radreport applies fixed rules to report text. Use the extracted results for
+research, integration work, or human review.
 
 ## Parsing
 
-- **Header-driven sectioning.** Sections are detected from line-anchored header
-  keywords (`FINDINGS:`, `IMPRESSION:`, …). Reports with no headers fall back to
-  treating the whole text as findings. Unusual or institution-specific headers
+- **Header-driven sectioning.** Recognized labels take a colon or occupy their
+  own line. Inline headers need a colon and preceding sentence punctuation.
+  Reports with no headers fall back to treating the whole text as findings.
+  Unusual or institution-specific headers
   may not be recognized until added to `SECTION_PATTERNS`.
 - **Measurement units.** Only `mm`, `cm`, and `in` are normalized. Volumes
   (`cc`, `mL`), areas (`cm²`), and Hounsfield units are not extracted as
@@ -37,9 +29,8 @@ decide where a human must stay in the loop.
 - **Negation is lexical and sentence-scoped.** It catches common cues ("no",
   "without", "negative for", …) within the current sentence. It does **not**
   model complex or double negation ("cannot exclude", "not without"), hedging
-  ("possibly", "cannot rule out"), or negation that spans clauses within one long
-  sentence. When in doubt the detector fails *safe* — an active mention anywhere
-  wins over a negated one — which can over-alert rather than under-alert.
+  ("possibly", "cannot rule out"), or clause boundaries within one long
+  sentence. The rules can both miss and overflag mentions.
 - **No severity context.** Severity is attached to the term, not the described
   size/acuity. A "tiny" and a "large" pneumothorax carry the same severity label.
 
@@ -48,15 +39,27 @@ decide where a human must stay in the loop.
 - **Measurable findings only.** Only findings that carry an extractable
   measurement are tracked. Purely qualitative change ("more confluent
   opacities") is out of scope because it cannot be matched reliably from text.
-- **Text-based matching.** Findings are paired across studies by anatomy +
-  token overlap, greedily and one-to-one. Two similar lesions in the same organ
-  can be mismatched; re-worded descriptions of the same lesion can fail to match
-  and be reported as `resolved` + `new`. Inspect `match_score` when auditing.
+- **Text-based matching.** Findings are paired across studies by anatomy and
+  token overlap. Pairs with opposite explicit sides are skipped. Similar
+  lesions can still be mismatched, and reworded descriptions can appear as
+  separate `resolved` and `new` results. A measurement of the prior size quoted
+  in a current finding can influence the comparison. Review the original text.
 - **Generic thresholds.** The default 2 mm / 20% change thresholds are loosely
   RECIST/Fleischner-inspired, **not** a certified implementation of any society
   guideline. Tune them for your workflow.
 - **Largest-dimension only.** Change is judged on the single largest dimension,
   not volumetric or sum-of-diameters (true RECIST) criteria.
+
+## Follow-up Recommendations
+
+- Extraction depends on recognizable action wording and imaging evidence.
+  Redacted terms, new report styles, and instructions that span several
+  sentences can still produce misses or false flags.
+- When a proposed workup may or may not involve imaging, Radreport can surface
+  the source text as a review candidate. An empty result means the rules found no
+  matching evidence in the text provided.
+- CSV shows the primary recommendation and a report-level review summary. JSON
+  includes all extracted recommendations, their source text, and review candidates.
 
 ## Report Templates & Completeness
 
@@ -68,10 +71,10 @@ decide where a human must stay in the loop.
 - **Keyword recall.** Coverage depends on the synonyms in each `TemplateItem`.
   Institution-specific phrasing may be missed until added. False "missing" is
   more likely than false "covered".
-- **Auto-classification is heuristic.** Template selection uses modality +
-  body-region keywords. An ambiguous or mislabeled report can be routed to the
-  wrong template; check `classification_score` and prefer an explicit
-  `template=` key when the study type is known.
+- **Auto-classification is heuristic.** Template selection uses modality and
+  body-region keywords. A report can match the wrong template, or auto-selection
+  can fail if the evidence is sparse or tied. Use an explicit `template=` key
+  when the study type is known.
 - **Small built-in library.** Five study types ship today. Others require a
   custom `ReportTemplate` (see the README).
 
@@ -86,6 +89,9 @@ decide where a human must stay in the loop.
 - **Text only.** PHI burned into images, embedded in DICOM tags, or present in
   non-text attachments is entirely out of scope — this operates on report text.
 - **Locale.** Date, phone, ZIP, and SSN patterns are tuned to US formats.
+- **Audit records and metadata.** The Python audit includes the original matched
+  text. The CLI uses numbered input labels with `--deidentify`. The caller is
+  responsible for choosing a suitable output filename and FHIR patient ID.
 
 ## FHIR Export
 

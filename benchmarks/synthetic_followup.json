@@ -1,0 +1,22 @@
+[
+  {"report_id": "ct-direct", "modality": "CT", "recommended": true, "acceptable_modalities": ["CT"], "interval": "3 months", "text": "FINDINGS: A left adrenal nodule remains indeterminate.\nIMPRESSION: Recommend adrenal protocol CT in 3 months for further characterization."},
+  {"report_id": "ct-range", "modality": "CT", "recommended": true, "acceptable_modalities": ["CT"], "interval": "6-12 months", "text": "IMPRESSION:\nFollow-up chest CT in 6–12 months is recommended."},
+  {"report_id": "ct-negated", "modality": "CT", "recommended": false, "acceptable_modalities": [], "interval": null, "text": "IMPRESSION: Stable benign-appearing finding. No additional follow-up imaging is needed."},
+  {"report_id": "ct-history", "modality": "CT", "recommended": false, "acceptable_modalities": [], "interval": null, "text": "INDICATION: Follow-up of an incidental liver lesion.\nFINDINGS: The lesion is no longer visible.\nIMPRESSION: No focal liver lesion."},
+  {"report_id": "ct-correlation", "modality": "CT", "recommended": false, "acceptable_modalities": [], "interval": null, "text": "IMPRESSION: Mild bowel wall thickening. Clinical follow-up with the referring clinician is recommended."},
+  {"report_id": "ct-findings", "modality": "CT", "recommended": true, "acceptable_modalities": ["MRI"], "interval": "2 months", "text": "FINDINGS: An indeterminate renal lesion would benefit from follow-up MRI in 2 months.\nIMPRESSION: Indeterminate left renal lesion."},
+  {"report_id": "ct-cta", "modality": "CT", "recommended": true, "acceptable_modalities": ["CT"], "interval": "48 hours", "text": "IMPRESSION: Repeat CTA in 48 hours is recommended to reassess the indeterminate arterial finding."},
+  {"report_id": "mri-standalone", "modality": "MRI", "recommended": true, "acceptable_modalities": ["MRI"], "interval": "1 year", "text": "IMPRESSION\nStable postsurgical change.\nRECOMMENDATIONS\nMRI in 1 year."},
+  {"report_id": "mri-history", "modality": "MRI", "recommended": false, "acceptable_modalities": [], "interval": null, "text": "IMPRESSION: Follow-up imaging documents resolution of the previously seen enhancement."},
+  {"report_id": "mri-unsectioned", "modality": "MRI", "recommended": true, "acceptable_modalities": ["MRI"], "interval": "6 months", "text": "The focus of enhancement is unchanged. A follow-up MRI in 6 months is recommended."},
+  {"report_id": "us-words", "modality": "US", "recommended": true, "acceptable_modalities": ["US"], "interval": "6 months", "text": "IMPRESSION: Consider repeat ultrasound in six months for interval reassessment."},
+  {"report_id": "us-alternative", "modality": "US", "recommended": true, "acceptable_modalities": ["US", "MRI"], "interval": null, "text": "IMPRESSION: Follow-up ultrasound or MRI may be useful to characterize the lesion."},
+  {"report_id": "us-short", "modality": "US", "recommended": true, "acceptable_modalities": ["US"], "interval": "short-term", "text": "IMPRESSION: Short-interval follow-up sonography is advised."},
+  {"report_id": "xr-further", "modality": "XR", "recommended": true, "acceptable_modalities": ["CT"], "interval": null, "text": "IMPRESSION: The opacity is indeterminate. Further evaluation with chest CT is advised."},
+  {"report_id": "xr-biopsy", "modality": "XR", "recommended": false, "acceptable_modalities": [], "interval": null, "text": "IMPRESSION: Recommend tissue sampling and outpatient follow-up with pulmonology."},
+  {"report_id": "xr-old-modality", "modality": "XR", "recommended": true, "acceptable_modalities": ["XR"], "interval": "2 weeks", "text": "IMPRESSION: The opacity previously seen on CT persists; recommend a follow-up radiograph in 2 weeks."},
+  {"report_id": "xr-negated", "modality": "XR", "recommended": false, "acceptable_modalities": [], "interval": null, "text": "FOLLOW-UP: Do not repeat chest radiography in 3 months."},
+  {"report_id": "pet-timed", "modality": "PET", "recommended": true, "acceptable_modalities": ["PET"], "interval": "3 months", "text": "FOLLOW-UP: PET/CT in 3 months."},
+  {"report_id": "mg-surveillance", "modality": "MG", "recommended": true, "acceptable_modalities": ["mammography"], "interval": "annual", "text": "IMPRESSION: Recommend annual mammographic surveillance."},
+  {"report_id": "mg-prior", "modality": "MG", "recommended": false, "acceptable_modalities": [], "interval": null, "text": "IMPRESSION: Comparison with prior surveillance mammograms is requested."}
+]

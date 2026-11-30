@@ -5,6 +5,7 @@ batch processing.
 
 ```bash
 radreport report.txt                                   # parse → JSON
+radreport - --recommend < report.txt                  # read one report from stdin
 radreport report.txt --critical                        # + critical findings
 radreport report.txt --critical --recommend            # + follow-up recs
 radreport report.txt --fhir --patient-id pt-001 -m CT  # FHIR DiagnosticReport
@@ -35,18 +36,31 @@ radreport reports/*.txt --critical --recommend --format csv -o cohort.csv
 
 ## Output shapes
 
-- **JSON, single file** → one object. **Multiple files** → a JSON array.
-- Each JSON object includes `source_file`. With `--template`, a `template` block
-  is added; with `--compare`, the output is the interval-change summary instead.
+- **JSON:** One input produces an object. Multiple inputs produce an array, even
+  when only one input succeeds. Parsed-report JSON includes `source_file`, and
+  `--template` adds a `template` block. `--compare` produces a comparison object.
 - **CSV** → one flat row per report (see `ParsedReport.to_flat_dict`). With
   `--template`, completeness columns are appended.
-- Diagnostics (de-id summaries, per-file errors, "Written to …") go to **stderr**,
-  so stdout stays clean for piping.
+- With `--recommend`, JSON includes all recommendations and any
+  `follow_up_candidates`. CSV includes the first recommendation's modality
+  options and a report-level candidate count and review reasons.
+- **FHIR:** Each result is a `DiagnosticReport`. Multiple inputs produce an
+  array of these resources.
+- **Exit codes:** `0` means all inputs succeeded. `1` means an input or output
+  failed. For a partial batch failure, the successful results are still written.
+  If every input fails, no results are written. Argument errors exit with `2`.
+  Diagnostics go to stderr so stdout can be piped to another command.
 
 ## Notes & incompatibilities
 
-- `--format csv` is **not** compatible with `--fhir`.
-- `--compare` requires exactly one input FILE (the current study).
+- Use `-` once to read a single report from stdin, including as either side of
+  a comparison. Files are read as UTF-8, with an optional byte order mark.
+- `--compare` requires one current report and emits JSON. Use `--deidentify` or
+  `--modality` with it as needed.
+- `--fhir` supports the critical-finding flags and `--patient-id`. Use parsed
+  JSON or CSV to request recommendations or template output.
+- `--deidentify` labels inputs `report-1`, `report-2`, and so on by argument
+  order in output and diagnostics. Review redacted content before sharing.
 - An unknown `--template` key is rejected with the list of valid keys.
 
 See also: [Report Templates](Report-Templates), [Interval Change](Interval-Change),

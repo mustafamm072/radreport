@@ -1,9 +1,8 @@
 # Interval Change (Prior Comparison)
 
-The most common question asked of a follow-up study is *"is the lesion growing?"*
-`ReportComparator` answers it: given a current and a prior report, it classifies
-every **measurable** finding with the standard interval-change vocabulary —
-**new**, **increased**, **decreased**, **stable**, **resolved**.
+`ReportComparator` pairs measurable findings from a current and a prior report
+for review. It labels pairs as **increased**, **decreased**, or **stable**, and
+labels unmatched text as **new** or **resolved**.
 
 ```python
 from radreport import compare_reports
@@ -33,9 +32,10 @@ result = ReportComparator().compare(p.parse(cur, "CT"), p.parse(pri, "CT"))
 
 - **Measurable findings only.** A finding must carry an extractable measurement
   to be tracked. Qualitative statements are out of scope.
-- **Pairing.** Findings are paired across studies by anatomy + token-overlap
-  score, greedily and one-to-one. Leftover current findings → `new`; leftover
-  prior findings → `resolved`.
+- **Pairing.** Findings are paired across studies by anatomy and token overlap.
+  Each pair must avoid a conflict between explicit `left` and `right` mentions.
+  Leftover current findings are labeled `new` and leftover prior findings are
+  labeled `resolved`. Review the source text to confirm either label.
 - **Thresholds.** A change is called `increased`/`decreased` only when it clears
   **both** an absolute (default 2 mm) and a relative (default 20%) bar —
   suppressing measurement jitter. Everything else is `stable`.

@@ -50,16 +50,15 @@ matcher.available                              # list of template keys
 
 ## How it works
 
-**Auto-selection.** Each template scores by modality agreement (up to 1.0) plus
-the fraction of its body-region keywords found in the report. The highest scorer
-wins; ties break toward registry order. `match.classification_score` records the
-confidence. Pass an explicit `template=` key to skip classification entirely.
+**Auto-selection.** A supplied modality limits the eligible built-in templates.
+Body-region keywords are scored in the report preamble, technique, findings,
+and impression. `classify()` returns `None` if there is no match or the top
+score is tied. Pass a `template=` key to `match()` when the study type is known.
+`match.classification_score` records the rule score for automatic matches.
 
-**Coverage.** Checked only against the **findings + impression** (and preamble)
-text — never the indication/technique — so a structure named in the clinical
-history alone does not count as "addressed". Each item matches on word-boundary
-keywords; the first matching keyword is recorded in `matched_keyword` for a fully
-auditable decision.
+**Coverage.** Findings and impression supply the checklist evidence. The parser
+treats a wholly unsectioned report as findings. Each item matches on word
+boundaries and records the first matching keyword in `matched_keyword`.
 
 **Completeness.** The fraction of *required* items that were covered.
 `required=False` items (e.g. contrast enhancement, incidental free fluid) never

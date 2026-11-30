@@ -2,11 +2,8 @@
 
 ### Why rule-based instead of ML?
 
-Auditability and deployability. Every flag, redaction, and classification is
-traceable to a specific rule — no model weights, no probabilistic output. With
-zero dependencies and no external calls, it passes hospital IT/security review
-and runs anywhere Python 3.9+ runs. The trade-off is that rules don't generalize
-like a language model; see [Known Issues](Known-Issues).
+Each flag, redaction, and classification is traceable to a local rule. Fixed
+rules can miss unfamiliar wording. See [Known Issues](Known-Issues).
 
 ### Does it send my data anywhere?
 
@@ -42,7 +39,8 @@ Use `to_flat_dict()` per report (one row each) and hand the list to
 
 ### Which Python versions are supported?
 
-3.9 through 3.12, standard library only.
+Python 3.9 through 3.14 are covered by the test matrix. The library uses the
+standard library at runtime.
 
 ### How do I cite it?
 

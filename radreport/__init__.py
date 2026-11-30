@@ -12,7 +12,7 @@ Quick start:
     extractor = RecommendationExtractor()
     exporter  = FHIRExporter()
 
-    # Optional: strip PHI first so downstream output is safe to share.
+    # Optionally redact matched identifiers before parsing.
     raw_text = Deidentifier().deidentify(raw_text).text
 
     report = parser.parse(raw_text, modality="CT")

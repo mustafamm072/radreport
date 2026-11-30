@@ -1,11 +1,7 @@
 """
 Critical findings detector for radiology reports.
 
-Rule-based and fully auditable — no ML, no external dependencies.
-Designed to be safe to use in clinical alerting pipelines.
-
-IMPORTANT: This library flags *potential* critical findings for human review.
-It is NOT a substitute for radiologist interpretation.
+Rule-based flags for potential critical findings for human review.
 """
 
 import re

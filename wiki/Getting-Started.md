@@ -45,7 +45,7 @@ from radreport import (
 
 raw = "...report text..."
 
-# 1. Optionally scrub PHI first, so everything downstream is safe to share.
+# 1. Optionally redact matched identifiers before processing.
 raw = Deidentifier().deidentify(raw).text
 
 # 2. Parse.

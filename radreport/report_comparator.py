@@ -46,20 +46,15 @@ _STOPWORDS = {
     "and", "or", "with", "without", "there", "no", "seen", "noted", "measuring",
     "measures", "now", "previously", "prior", "which", "that", "this", "again",
     "mm", "cm", "in", "x", "by", "approximately", "approx", "about", "size",
-    "sized", "left", "right",  # laterality handled separately via anatomy
+    "sized", "left", "right",
 }
 _TOKEN_RE = re.compile(r"[a-z]+")
-_NUMERIC_RE = re.compile(r"\d")
+_LATERALITY = re.compile(r"\b(left|right)\b", re.IGNORECASE)
 
 
 def _tokens(text: str) -> set[str]:
     """Content tokens of a finding sentence, minus stopwords and numerics."""
-    out = set()
-    for tok in _TOKEN_RE.findall(text.lower()):
-        if tok in _STOPWORDS or _NUMERIC_RE.search(tok):
-            continue
-        out.add(tok)
-    return out
+    return set(_TOKEN_RE.findall(text.lower())) - _STOPWORDS
 
 
 def _jaccard(a: set[str], b: set[str]) -> float:
@@ -81,7 +76,7 @@ def _trackable_findings(report: ParsedReport) -> list[Finding]:
         if section.name not in ("findings", "impression"):
             continue
         for f in section.findings:
-            if not f.measurements:
+            if not any(measurement.dimensions_mm for measurement in f.measurements):
                 continue
             key = f.text.strip().lower()
             if key in seen:
@@ -91,16 +86,20 @@ def _trackable_findings(report: ParsedReport) -> list[Finding]:
     return out
 
 
-def _largest_mm(finding: Finding) -> Optional[float]:
-    dims = [m.largest_dimension_mm for m in finding.measurements if m.dimensions_mm]
-    return max(dims) if dims else None
+def _largest_mm(finding: Finding) -> float:
+    return max(m.largest_dimension_mm for m in finding.measurements if m.dimensions_mm)
 
 
-def _match_score(current: Finding, prior: Finding) -> float:
+def _match_score(current: Finding, prior: Finding) -> Optional[float]:
     """
-    Similarity score in [0, 1] for whether two findings describe the same lesion.
-    Anatomy agreement is a strong prior; token overlap does the rest.
+    Score comparable findings in [0, 1]. Reject pairs with conflicting
+    laterality when each finding explicitly names just one side.
     """
+    current_sides = set(_LATERALITY.findall(current.text.lower()))
+    prior_sides = set(_LATERALITY.findall(prior.text.lower()))
+    if len(current_sides) == len(prior_sides) == 1 and current_sides != prior_sides:
+        return None
+
     score = _jaccard(_tokens(current.text), _tokens(prior.text))
     if current.anatomy and prior.anatomy:
         if current.anatomy == prior.anatomy:
@@ -139,6 +138,8 @@ class ReportComparator:
 
     def _classify_change(self, current_mm: float, prior_mm: float) -> str:
         delta = current_mm - prior_mm
+        if delta == 0:
+            return "stable"
         pct = (delta / prior_mm * 100.0) if prior_mm else 0.0
         if abs(delta) >= self.min_abs_mm and abs(pct) >= self.min_pct:
             return "increased" if delta > 0 else "decreased"
@@ -163,22 +164,22 @@ class ReportComparator:
         for ci, cf in enumerate(cur_findings):
             for pi, pf in enumerate(pri_findings):
                 s = _match_score(cf, pf)
-                if s >= self.min_match_score:
+                if s is not None and s >= self.min_match_score:
                     candidates.append((s, ci, pi))
         candidates.sort(key=lambda t: t[0], reverse=True)
 
-        matched_cur: dict[int, int] = {}   # ci -> pi
+        matched_cur: dict[int, tuple[int, float]] = {}
         matched_pri: set[int] = set()
         for s, ci, pi in candidates:
             if ci in matched_cur or pi in matched_pri:
                 continue
-            matched_cur[ci] = pi
+            matched_cur[ci] = (pi, s)
             matched_pri.add(pi)
 
         comparisons: list[FindingComparison] = []
 
         # Matched pairs → increased / decreased / stable
-        for ci, pi in sorted(matched_cur.items()):
+        for ci, (pi, score) in sorted(matched_cur.items()):
             cf, pf = cur_findings[ci], pri_findings[pi]
             cur_mm, pri_mm = _largest_mm(cf), _largest_mm(pf)
             delta = round(cur_mm - pri_mm, 2)
@@ -192,7 +193,7 @@ class ReportComparator:
                 prior_mm=pri_mm,
                 delta_mm=delta,
                 percent_change=pct,
-                match_score=round(_match_score(cf, pf), 3),
+                match_score=round(score, 3),
             ))
 
         # Unmatched current → new

@@ -1,8 +1,8 @@
 """
 FHIR R4 DiagnosticReport exporter.
 
-Converts a ParsedReport into a FHIR R4-compliant DiagnosticReport resource.
-Output is a plain Python dict that can be serialized to JSON for any FHIR server.
+Converts a ParsedReport into a FHIR R4 DiagnosticReport dictionary.
+Check the receiving server's profile and extension requirements before use.
 
 Spec reference: https://www.hl7.org/fhir/diagnosticreport.html
 """
@@ -118,7 +118,7 @@ class FHIRExporter:
             issued_dt:  Report issue datetime. Defaults to now (UTC).
 
         Returns:
-            dict representing a valid FHIR R4 DiagnosticReport resource.
+            Dictionary representing a FHIR R4 DiagnosticReport resource.
         """
         resource_id = report_id or str(uuid.uuid4())
         issued = (issued_dt or datetime.now(timezone.utc)).isoformat()

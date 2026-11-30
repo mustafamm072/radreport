@@ -4,7 +4,6 @@ Extracts structured data from free-text radiology reports.
 """
 
 import re
-from dataclasses import dataclass, field
 from typing import Optional
 from .report_schema import (
     ParsedReport, ReportSection, Measurement, Finding
@@ -12,24 +11,36 @@ from .report_schema import (
 
 
 # Common section headers across radiology report styles.
-# (?im): case-insensitive + multiline so ^ anchors to line start.
-# This prevents false matches on words like "follow-up" or "findings" mid-sentence.
+# A header must end at a colon or occupy its own line. A colon also identifies
+# inline headers that start after sentence punctuation.
 SECTION_PATTERNS = {
-    "indication":       r"(?im)^[ \t]*(indication|clinical\s+indication|reason\s+for\s+exam|history)[:\s]",
-    "technique":        r"(?im)^[ \t]*(technique|procedure|protocol|method)[:\s]",
-    "comparison":       r"(?im)^[ \t]*(comparison|prior\s+study|prior\s+exam|previous)[:\s]",
-    "findings":         r"(?im)^[ \t]*(findings?|observations?|result)[:\s]",
-    "impression":       r"(?im)^[ \t]*(impression|conclusion|summary|assessment|diagnosis)[:\s]",
-    "recommendation":   r"(?im)^[ \t]*(recommendation|follow[- ]?up|advised)[:\s]",
+    name: rf"(?im)(?:^[ \t]*(?:{aliases})[ \t]*(?::[ \t]*|\r?$)|(?<=[.!?])[ \t]+(?:{aliases})[ \t]*:[ \t]*)"
+    for name, aliases in {
+        "indication": (
+            r"indications?|clinic|history|reason[ \t]+for[ \t]+(?:exam(?:ination)?|study)|"
+            r"(?:clinical|research)[ \t]+(?:indication|history|information|data|query|question)"
+            r"(?:[ \t]*(?:[,/][ \t]*(?:indication|question|justification(?: for procedure)?)))*|"
+            r"(?:clinical[ \t]*/[ \t]*indication)|question|requested[ \t]+exam(?:ination)?|exam[ \t]+request|"
+            r"examination[ \t]+request"
+        ),
+        "technique": r"technique|procedure|protocol|method",
+        "comparison": r"comparison|prior[ \t]+(?:study|exam)|previous",
+        "findings": (
+            r"findings?(?:[ \t]+and[ \t]+assessment)?|technique[ \t]+and[ \t]+findings|observations?|results?|"
+            r"(?:the[ \t]+)?(?:ct|mri|ultrasound|radiograph)[ \t]+(?:\w+[ \t]+){0,8}(?:shows|demonstrates)"
+        ),
+        "impression": r"impressions?|conclusions?|summary|assessment|diagnosis",
+        "recommendation": r"recommendations?|follow[- ]?up|advised",
+    }.items()
 }
 
-# Measurement normalization patterns
-MEASUREMENT_PATTERNS = [
-    # e.g. "1.2 x 0.8 x 0.5 cm", "12 x 8 mm"
-    r"(\d+\.?\d*)\s*[xX×]\s*(\d+\.?\d*)\s*(?:[xX×]\s*(\d+\.?\d*)\s*)?(mm|cm|in)",
-    # e.g. "1.2cm", "12mm", "1.2 cm"
-    r"(\d+\.?\d*)\s*(mm|cm|in)\b",
-]
+_NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
+_DIMENSION_SEPARATOR = r"\s*[xX×]\s*"
+_MEASUREMENT = re.compile(
+    rf"(?<![\w.])(?P<dimensions>{_NUMBER}(?:{_DIMENSION_SEPARATOR}{_NUMBER}){{0,2}})"
+    r"\s*(?P<unit>mm|cm|in)\b",
+    re.IGNORECASE,
+)
 
 # Anatomy subsection keywords for finding-level parsing
 ANATOMY_KEYWORDS = [
@@ -59,40 +70,19 @@ def _extract_measurements(text: str) -> list[Measurement]:
     measurements = []
     seen = set()
 
-    for pattern in MEASUREMENT_PATTERNS:
-        for match in re.finditer(pattern, text, re.IGNORECASE):
-            groups = match.groups()
-            raw = match.group(0).strip()
+    for match in _MEASUREMENT.finditer(text):
+        raw = match.group()
+        if raw in seen:
+            continue
+        seen.add(raw)
 
-            if raw in seen:
-                continue
-            seen.add(raw)
-
-            unit = groups[-1].lower()
-
-            if len(groups) == 2:
-                # Single dimension — matches pattern 2: (value, unit)
-                dim1 = float(groups[0])
-                measurements.append(Measurement(
-                    raw=raw,
-                    dimensions_mm=[_normalize_measurement(dim1, unit)],
-                    unit_original=unit,
-                ))
-            elif len(groups) == 4:
-                # Two or three dimensions — matches pattern 1: (d1, d2, d3_or_None, unit)
-                dim1, dim2 = float(groups[0]), float(groups[1])
-                dim3 = float(groups[2]) if groups[2] else None
-                dims = [
-                    _normalize_measurement(dim1, unit),
-                    _normalize_measurement(dim2, unit),
-                ]
-                if dim3:
-                    dims.append(_normalize_measurement(dim3, unit))
-                measurements.append(Measurement(
-                    raw=raw,
-                    dimensions_mm=dims,
-                    unit_original=unit,
-                ))
+        unit = match["unit"].lower()
+        dimensions = re.split(_DIMENSION_SEPARATOR, match["dimensions"])
+        measurements.append(Measurement(
+            raw=raw,
+            dimensions_mm=[_normalize_measurement(float(value), unit) for value in dimensions],
+            unit_original=unit,
+        ))
 
     return measurements
 
@@ -115,7 +105,7 @@ def _split_into_sections(text: str) -> dict[str, str]:
     hits.sort(key=lambda x: x[0])
 
     sections = {}
-    for i, (start, end, name) in enumerate(hits):
+    for i, (_, end, name) in enumerate(hits):
         next_start = hits[i + 1][0] if i + 1 < len(hits) else len(text)
         content = text[end:next_start].strip()
         # If the same section appears twice, concatenate

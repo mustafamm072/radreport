@@ -16,9 +16,8 @@ import sys
 from pathlib import Path
 
 from . import (
-    ReportParser, CriticalFindingsDetector, FHIRExporter,
-    RecommendationExtractor, Deidentifier, ReportComparator,
-    TemplateMatcher, TEMPLATES,
+    CriticalFindingsDetector, Deidentifier, FHIRExporter, ParsedReport,
+    RecommendationExtractor, ReportComparator, ReportParser, TEMPLATES, TemplateMatcher,
 )
 
 _parser = ReportParser()
@@ -30,41 +29,25 @@ _comparator = ReportComparator()
 _matcher = TemplateMatcher()
 
 
-def _process(path: Path, modality, run_critical, run_recommend, as_fhir, patient_id,
-             run_deidentify=False, run_template=None):
-    """
-    Return (ParsedReport, output_dict, template_match).
+def _process(report: ParsedReport, source_label: str, args: argparse.Namespace) -> dict:
+    if args.critical or args.fhir:
+        _detector.detect(report)
+    if args.fhir:
+        return _exporter.export(report, patient_id=args.patient_id)
+    if args.recommend:
+        _extractor.extract(report)
 
-    output_dict is a FHIR resource when as_fhir=True, otherwise report.to_dict()
-    plus source_file. template_match is a TemplateMatch when run_template is set,
-    else None.
-    """
-    text = path.read_text(encoding="utf-8")
-
-    if run_deidentify:
-        result = _deidentifier.deidentify(text)
-        if result.redaction_count:
-            print(f"[deid] {path.name}: redacted {result.redaction_count} span(s) "
-                  f"({result.category_counts()})", file=sys.stderr)
-        text = result.text
-
-    report = _parser.parse(text, modality=modality)
-
-    if run_critical:
-        report = _detector.detect(report)
-    if run_recommend:
-        report = _extractor.extract(report)
-
-    match = _matcher.match(report, template=run_template) if run_template else None
-
-    if as_fhir:
-        return report, _exporter.export(report, patient_id=patient_id), match
-
-    d = report.to_dict()
-    d["source_file"] = path.name
-    if match is not None:
-        d["template"] = match.to_dict()
-    return report, d, match
+    match = _matcher.match(report, template=args.template) if args.template else None
+    if args.fmt == "csv":
+        row = {"source_file": source_label, **report.to_flat_dict(include_follow_up_review=args.recommend)}
+        if match is not None:
+            row.update(match.to_flat_dict())
+    else:
+        row = report.to_dict()
+        row["source_file"] = source_label
+        if match is not None:
+            row["template"] = match.to_dict()
+    return row
 
 
 def _to_csv(rows: list[dict]) -> str:
@@ -77,45 +60,52 @@ def _to_csv(rows: list[dict]) -> str:
     return buf.getvalue()
 
 
-def _read_report_text(path: Path, run_deidentify: bool) -> str:
-    text = path.read_text(encoding="utf-8")
-    if run_deidentify:
+def _source_label(source: str, index: int, deidentify: bool) -> str:
+    if deidentify:
+        return f"report-{index}"
+    return "-" if source == "-" else Path(source).name
+
+
+def _read_report(source: str, label: str, args: argparse.Namespace) -> ParsedReport:
+    if source == "-":
+        text = sys.stdin.read()
+    else:
+        path = Path(source)
+        if not path.is_file():
+            raise ValueError("Input must be a regular file. Use '-' to read from stdin.")
+        text = path.read_text(encoding="utf-8")
+    text = text.removeprefix("\ufeff")
+    if args.deidentify:
         result = _deidentifier.deidentify(text)
         if result.redaction_count:
-            print(f"[deid] {path.name}: redacted {result.redaction_count} span(s) "
+            print(f"[deid] {label}: redacted {result.redaction_count} span(s) "
                   f"({result.category_counts()})", file=sys.stderr)
         text = result.text
-    return text
+    return _parser.parse(text, modality=args.modality)
 
 
-def _run_compare(ap, args) -> None:
-    """Interval-change mode: compare a single current report against a prior study."""
-    if len(args.files) != 1:
-        ap.error("--compare requires exactly one input FILE (the current study)")
+def _report_error(label: str, error: Exception) -> None:
+    # OSError normally includes the raw path, even if the caller chose a
+    # generic label for a de-identification run.
+    detail = error.strerror if isinstance(error, OSError) else str(error)
+    print(f"[error] {label}: {detail or type(error).__name__}", file=sys.stderr)
 
-    current_path = Path(args.files[0])
-    prior_path = Path(args.compare)
-    for p in (current_path, prior_path):
-        if not p.is_file():
-            print(f"[error] not found: {p}", file=sys.stderr)
+
+def _run_compare(args: argparse.Namespace) -> str:
+    current_label = _source_label(args.files[0], 1, args.deidentify)
+    prior_label = _source_label(args.compare, 2, args.deidentify)
+    reports = []
+    for source, label in ((args.files[0], current_label), (args.compare, prior_label)):
+        try:
+            reports.append(_read_report(source, label, args))
+        except (OSError, ValueError) as error:
+            _report_error(label, error)
             sys.exit(1)
 
-    current = _parser.parse(
-        _read_report_text(current_path, args.deidentify), modality=args.modality)
-    prior = _parser.parse(
-        _read_report_text(prior_path, args.deidentify), modality=args.modality)
-
-    result = _comparator.compare(current, prior)
-    out = result.to_dict()
-    out["current_file"] = current_path.name
-    out["prior_file"] = prior_path.name
-    output_str = json.dumps(out, indent=2)
-
-    if args.output:
-        Path(args.output).write_text(output_str, encoding="utf-8")
-        print(f"Written to {args.output}", file=sys.stderr)
-    else:
-        print(output_str)
+    out = _comparator.compare(*reports).to_dict()
+    out["current_file"] = current_label
+    out["prior_file"] = prior_label
+    return json.dumps(out, indent=2)
 
 
 def main(argv=None):
@@ -126,6 +116,7 @@ def main(argv=None):
         epilog="""
 examples:
   radreport report.txt
+  radreport - --recommend < report.txt
   radreport report.txt --fhir --patient-id pt-001 --modality CT
   radreport reports/*.txt --critical --recommend --format csv -o batch.csv
   radreport report.txt --deidentify --critical
@@ -135,19 +126,20 @@ examples:
 """,
     )
     ap.add_argument("files", nargs="*", metavar="FILE",
-                    help="Report .txt file(s) to parse")
+                    help="UTF-8 report file(s), or '-' to read one report from stdin")
     ap.add_argument("--modality", "-m", metavar="MOD",
                     help="Imaging modality: CT, MRI, XR, US, NM, PET …")
     ap.add_argument("--critical", "-c", action="store_true",
                     help="Run critical findings detection")
     ap.add_argument("--recommend", "-r", action="store_true",
-                    help="Extract follow-up imaging recommendations")
+                    help="Extract follow-up imaging recommendations and flag unclear workup instructions")
     ap.add_argument("--deidentify", "-d", action="store_true",
                     help="Redact PHI (dates, MRN, names, phone, …) before parsing")
     ap.add_argument("--compare", metavar="PRIOR",
                     help="Compare the input report against a PRIOR study .txt and "
                          "report interval change (new/increased/decreased/stable/"
-                         "resolved). Requires a single input FILE; outputs JSON.")
+                         "resolved). Requires a single input FILE; outputs JSON. "
+                         "Use '-' for either the current or the prior report.")
     ap.add_argument("--template", nargs="?", const="auto", metavar="NAME",
                     help="Check report completeness against a structured report "
                          "template. Give a template key (see --list-templates) or "
@@ -175,60 +167,68 @@ examples:
     if not args.files:
         ap.error("the following arguments are required: FILE")
 
-    if args.fmt == "csv" and args.fhir:
-        ap.error("--format csv is not compatible with --fhir")
-
-    if args.template and args.template != "auto" and args.template not in TEMPLATES:
+    if args.template not in {None, "auto"} and args.template not in TEMPLATES:
         ap.error(f"unknown template {args.template!r}; "
                  f"available: {', '.join(TEMPLATES)} (or 'auto')")
 
-    if args.compare:
-        return _run_compare(ap, args)
+    sources = args.files + ([args.compare] if args.compare is not None else [])
+    if sources.count("-") > 1:
+        ap.error("stdin ('-') can only be used for one report")
 
-    run_critical = args.critical or args.fhir
-    run_recommend = args.recommend
-
-    reports = []   # (ParsedReport, path) for CSV mode
-    json_rows = [] # dicts for JSON mode
-    errors = []
-
-    for f in args.files:
-        p = Path(f)
-        if not p.is_file():
-            errors.append(f"not found: {f}")
-            continue
-        try:
-            report_obj, out, match = _process(
-                p, args.modality, run_critical, run_recommend,
-                args.fhir, args.patient_id, args.deidentify, args.template)
-            if args.fmt == "csv":
-                flat = report_obj.to_flat_dict()
-                row = {"source_file": p.name, **flat}
-                if match is not None:
-                    row.update(match.to_flat_dict())
-                reports.append(row)
-            else:
-                json_rows.append(out)
-        except Exception as e:
-            errors.append(f"{p.name}: {e}")
-
-    for err in errors:
-        print(f"[error] {err}", file=sys.stderr)
-
-    if not reports and not json_rows:
-        sys.exit(1)
-
-    if args.fmt == "csv":
-        output_str = _to_csv(reports)
-    else:
-        output = json_rows[0] if len(json_rows) == 1 else json_rows
-        output_str = json.dumps(output, indent=2)
+    if args.compare is not None:
+        if len(args.files) != 1:
+            ap.error("--compare requires exactly one input FILE (the current study)")
+        if args.fmt != "json" or any((args.fhir, args.template, args.critical, args.recommend)):
+            ap.error("--compare cannot be combined with CSV, --fhir, --template, --critical, or --recommend")
+    if args.fhir and (args.fmt == "csv" or args.template or args.recommend):
+        ap.error("--fhir cannot be combined with CSV, --template, or --recommend")
+    if args.patient_id is not None and not args.fhir:
+        ap.error("--patient-id requires --fhir")
 
     if args.output:
-        Path(args.output).write_text(output_str, encoding="utf-8")
-        print(f"Written to {args.output}", file=sys.stderr)
+        for source in sources:
+            if source == "-":
+                continue
+            try:
+                same_file = Path(args.output).samefile(source)
+            except OSError:
+                continue
+            if same_file:
+                ap.error("--output must be a different file from every report input")
+
+    failed = False
+    if args.compare is not None:
+        output_str = _run_compare(args)
     else:
-        print(output_str)
+        rows = []
+        for index, source in enumerate(args.files, start=1):
+            label = _source_label(source, index, args.deidentify)
+            try:
+                report = _read_report(source, label, args)
+                rows.append(_process(report, label, args))
+            except (OSError, ValueError) as error:
+                _report_error(label, error)
+                failed = True
+
+        if not rows:
+            sys.exit(1)
+
+        if args.fmt == "csv":
+            output_str = _to_csv(rows)
+        else:
+            output_str = json.dumps(rows[0] if len(args.files) == 1 else rows, indent=2)
+
+    if args.output:
+        try:
+            Path(args.output).write_text(output_str, encoding="utf-8")
+        except OSError as error:
+            _report_error("output", error)
+            sys.exit(1)
+    else:
+        print(output_str, end="" if output_str.endswith("\n") else "\n")
+
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
