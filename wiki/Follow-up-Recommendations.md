@@ -39,3 +39,5 @@ alternatives have separate timings, the shared interval is left blank for review
 `--format csv` for one row per report, with the first recommendation's structured
 fields and a report-level review summary. Python callers can request the same
 review columns with `report.to_flat_dict(include_follow_up_review=True)`.
+
+[Compare four synthetic reports with explicit, vague, ambiguous, and negated follow-up wording](Field-Note-Follow-up-Timing.md). The field note includes a runnable script and its exact output.
